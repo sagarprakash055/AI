@@ -1,25 +1,31 @@
 import os
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Applied AI DSA Analyzer", version="0.2.0")
+app = FastAPI(title="Applied AI DSA & Code Review API", version="0.3.0")
 
-# Initialize Gemini client (reads GEMINI_API_KEY from environment)
+# Allow browser frontends (e.g., Live Server on :5500 or React on :5173) to call this API
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # In production, replace "*" with your exact frontend domain
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-
-# Fallback chain from capable Flash to fast Flash-Lite
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 
-# 1. Input Schema: validates incoming JSON from the client
+# --- Schemas ---
 class AnalyzeRequest(BaseModel):
     topic: str = Field(..., min_length=2, description="DSA topic or problem name")
     difficulty: str = Field(default="easy", description="easy, medium, or hard")
 
 
-# 2. Output Schema: forces Gemini to reply in this exact JSON structure
 class DSAAnalysis(BaseModel):
     topic: str
     core_intuition: str
@@ -29,13 +35,23 @@ class DSAAnalysis(BaseModel):
     cpp_stl_tip: str
 
 
-@app.post("/analyze", response_model=DSAAnalysis)
-def analyze_dsa_topic(payload: AnalyzeRequest):
-    prompt = (
-        f"Analyze the Data Structures & Algorithms topic '{payload.topic}' "
-        f"at a '{payload.difficulty}' interview level for a C++ developer."
-    )
+class CodeReviewRequest(BaseModel):
+    problem_statement: str = Field(..., min_length=5, description="Brief description of the DSA problem")
+    language: str = Field(default="cpp", description="Programming language, e.g., cpp or python")
+    code: str = Field(..., min_length=10, description="Raw solution code to review")
 
+
+class CodeReviewResponse(BaseModel):
+    is_optimal: bool
+    bugs_or_edge_cases: list[str]
+    time_complexity: str
+    space_complexity: str
+    optimized_code: str
+    explanation: str
+
+
+# --- Helper for Gemini Structured Calls with Fallback ---
+def generate_structured_response(prompt: str, schema: type[BaseModel]):
     last_error = None
     for model_name in MODELS:
         try:
@@ -44,10 +60,10 @@ def analyze_dsa_topic(payload: AnalyzeRequest):
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=DSAAnalysis,
+                    response_schema=schema,
                 ),
             )
-            return DSAAnalysis.model_validate_json(response.text)
+            return schema.model_validate_json(response.text)
         except Exception as e:
             last_error = str(e)
             continue
@@ -56,3 +72,30 @@ def analyze_dsa_topic(payload: AnalyzeRequest):
         status_code=503,
         detail=f"All models unavailable. Last error: {last_error}",
     )
+
+
+# --- Endpoints ---
+@app.get("/")
+def health_check():
+    return {"status": "online", "version": "0.3.0"}
+
+
+@app.post("/analyze", response_model=DSAAnalysis)
+def analyze_dsa_topic(payload: AnalyzeRequest):
+    prompt = (
+        f"Analyze the Data Structures & Algorithms topic '{payload.topic}' "
+        f"at a '{payload.difficulty}' interview level for a C++ developer."
+    )
+    return generate_structured_response(prompt, DSAAnalysis)
+
+
+@app.post("/review-code", response_model=CodeReviewResponse)
+def review_code(payload: CodeReviewRequest):
+    prompt = (
+        f"Review this {payload.language} solution for the problem: '{payload.problem_statement}'.\n\n"
+        f"Code:\n{payload.code}\n\n"
+        f"Identify any bugs or missed edge cases (like integer overflow or empty inputs), "
+        f"evaluate time and space complexity, determine if it is asymptotically optimal, "
+        f"and provide a clean, optimal refactored version using idiomatic STL/standard libraries."
+    )
+    return generate_structured_response(prompt, CodeReviewResponse)
