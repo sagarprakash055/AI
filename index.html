@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI DSA & Code Review Assistant</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --success: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 2rem 1rem; }
+    .container { max-width: 850px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.75rem; }
+    .subtitle { color: var(--muted); margin-bottom: 1.5rem; font-size: 0.95rem; }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; }
+    .tab-btn {
+      background: transparent; color: var(--muted); border: 1px solid var(--border);
+      padding: 0.6rem 1.2rem; border-radius: 8px; cursor: pointer; font-weight: 600;
+    }
+    .tab-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+
+    /* Form Controls */
+    .panel { display: none; background: var(--card); padding: 1.5rem; border-radius: 12px; border: 1px solid var(--border); }
+    .panel.active { display: block; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.4rem; margin-top: 1rem; }
+    label:first-child { margin-top: 0; }
+    input, select, textarea {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.75rem; font-size: 0.95rem;
+    }
+    textarea { font-family: 'Fira Code', monospace; min-height: 160px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; }
+    button.submit-btn {
+      margin-top: 1.25rem; width: 100%; background: var(--accent); color: #0f172a;
+      border: none; padding: 0.85rem; border-radius: 8px; font-weight: 700; font-size: 1rem; cursor: pointer;
+    }
+    button.submit-btn:hover { background: var(--accent-hover); color: white; }
+    button.submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* Results */
+    .result-box { margin-top: 1.5rem; display: none; }
+    .result-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 1.25rem; margin-bottom: 1rem;
+    }
+    .result-card h3 { margin: 0 0 0.5rem; font-size: 0.95rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
+    .badges { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .badge { padding: 0.35rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: #334155; }
+    .badge.optimal { background: rgba(34, 197, 94, 0.2); color: var(--success); border: 1px solid var(--success); }
+    .badge.suboptimal { background: rgba(245, 158, 11, 0.2); color: var(--warn); border: 1px solid var(--warn); }
+    pre {
+      background: #020617; padding: 1rem; border-radius: 8px; overflow-x: auto;
+      border: 1px solid var(--border); font-family: 'Fira Code', monospace; font-size: 0.9rem; margin: 0;
+    }
+    ul { margin: 0; padding-left: 1.25rem; line-height: 1.6; }
+    p { margin: 0; line-height: 1.6; }
+    .error { color: #f87171; background: rgba(248, 113, 113, 0.1); border: 1px solid #f87171; padding: 1rem; border-radius: 8px; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>AI DSA & Code Review Assistant</h1>
+    <p class="subtitle">Powered by FastAPI, Pydantic & Gemini</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('analyze')">1. Topic Analyzer</button>
+      <button class="tab-btn" onclick="switchTab('review')">2. Code Reviewer</button>
+    </div>
+
+    <!-- TAB 1: TOPIC ANALYZER -->
+    <div id="analyze-panel" class="panel active">
+      <div class="row">
+        <div>
+          <label for="topic">DSA Topic or Pattern</label>
+          <input id="topic" type="text" placeholder="e.g., Monotonic Stack, Dijkstra's Algorithm" />
+        </div>
+        <div>
+          <label for="difficulty">Interview Level</label>
+          <select id="difficulty">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </div>
+      </div>
+      <button id="analyze-btn" class="submit-btn" onclick="runAnalyze()">Analyze Topic</button>
+      <div id="analyze-result" class="result-box"></div>
+    </div>
+
+    <!-- TAB 2: CODE REVIEWER -->
+    <div id="review-panel" class="panel">
+      <div class="row">
+        <div>
+          <label for="problem">Problem Statement</label>
+          <input id="problem" type="text" placeholder="e.g., Find two indices summing to target" />
+        </div>
+        <div>
+          <label for="language">Language</label>
+          <select id="language">
+            <option value="cpp" selected>C++ (STL)</option>
+            <option value="python">Python</option>
+            <option value="java">Java</option>
+          </select>
+        </div>
+      </div>
+      <label for="code">Your Solution Code</label>
+      <textarea id="code" placeholder="Paste your C++ or Python solution here..."></textarea>
+      <button id="review-btn" class="submit-btn" onclick="runReview()">Review My Code</button>
+      <div id="review-result" class="result-box"></div>
+    </div>
+  </div>
+
+ <script>
+    const API_BASE = "http://127.0.0.1:8000";
+
+    function switchTab(tab) {
+      document.querySelectorAll(".tab-btn").forEach(function(btn, idx) {
+        btn.classList.toggle("active", (tab === "analyze" && idx === 0) || (tab === "review" && idx === 1));
+      });
+      document.getElementById("analyze-panel").classList.toggle("active", tab === "analyze");
+      document.getElementById("review-panel").classList.toggle("active", tab === "review");
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    async function runAnalyze() {
+      const topic = document.getElementById("topic").value.trim();
+      const difficulty = document.getElementById("difficulty").value;
+      const btn = document.getElementById("analyze-btn");
+      const box = document.getElementById("analyze-result");
+
+      if (topic.length < 2) return alert("Enter a DSA topic (at least 2 characters).");
+
+      btn.disabled = true;
+      btn.textContent = "Analyzing with Gemini...";
+      box.style.display = "none";
+
+      try {
+        const res = await fetch(API_BASE + "/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic: topic, difficulty: difficulty })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Request failed");
+
+        const edgeItems = data.common_edge_cases.map(function(e) {
+          return "<li>" + escapeHtml(e) + "</li>";
+        }).join("");
+
+        box.innerHTML =
+          '<div class="badges">' +
+            '<span class="badge">Time: ' + escapeHtml(data.time_complexity) + '</span>' +
+            '<span class="badge">Space: ' + escapeHtml(data.space_complexity) + '</span>' +
+          '</div>' +
+          '<div class="result-card"><h3>Core Intuition</h3><p>' + escapeHtml(data.core_intuition) + '</p></div>' +
+          '<div class="result-card"><h3>Common Edge Cases</h3><ul>' + edgeItems + '</ul></div>' +
+          '<div class="result-card"><h3>C++ STL Tip</h3><p>' + escapeHtml(data.cpp_stl_tip) + '</p></div>';
+        box.style.display = "block";
+      } catch (err) {
+        box.innerHTML = '<div class="error">Error: ' + escapeHtml(err.message) + '</div>';
+        box.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analyze Topic";
+      }
+    }
+
+    async function runReview() {
+      const problem_statement = document.getElementById("problem").value.trim();
+      const language = document.getElementById("language").value;
+      const code = document.getElementById("code").value.trim();
+      const btn = document.getElementById("review-btn");
+      const box = document.getElementById("review-result");
+
+      if (problem_statement.length < 5 || code.length < 10) {
+        return alert("Please enter both a problem description and your code.");
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Reviewing Code...";
+      box.style.display = "none";
+
+      try {
+        const res = await fetch(API_BASE + "/review-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ problem_statement: problem_statement, language: language, code: code })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Request failed");
+
+        const statusBadge = data.is_optimal
+          ? '<span class="badge optimal">Asymptotically Optimal</span>'
+          : '<span class="badge suboptimal">Can Be Optimized</span>';
+
+        const bugItems = data.bugs_or_edge_cases.map(function(b) {
+          return "<li>" + escapeHtml(b) + "</li>";
+        }).join("");
+
+        box.innerHTML =
+          '<div class="badges">' +
+            statusBadge +
+            '<span class="badge">Time: ' + escapeHtml(data.time_complexity) + '</span>' +
+            '<span class="badge">Space: ' + escapeHtml(data.space_complexity) + '</span>' +
+          '</div>' +
+          '<div class="result-card"><h3>Bugs & Edge Cases</h3><ul>' + bugItems + '</ul></div>' +
+          '<div class="result-card"><h3>Explanation</h3><p>' + escapeHtml(data.explanation) + '</p></div>' +
+          '<div class="result-card"><h3>Optimal Refactored Code</h3><pre><code>' + escapeHtml(data.optimized_code) + '</code></pre></div>';
+        box.style.display = "block";
+      } catch (err) {
+        box.innerHTML = '<div class="error">Error: ' + escapeHtml(err.message) + '</div>';
+        box.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Review My Code";
+      }
+    }
+  </script>
+</body>
+</html>
