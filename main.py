@@ -1,9 +1,11 @@
 import os
+import json
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+from fastapi.responses import StreamingResponse
 
 app = FastAPI(title="Applied AI DSA & Code Review API", version="0.3.0")
 
@@ -99,3 +101,37 @@ def review_code(payload: CodeReviewRequest):
         f"and provide a clean, optimal refactored version using idiomatic STL/standard libraries."
     )
     return generate_structured_response(prompt, CodeReviewResponse)
+
+@app.post("/analyze-stream")
+def analyze_dsa_stream(req: AnalyzeRequest):
+    prompt = (
+        f"Explain the DSA topic '{req.topic}' at a {req.difficulty} interview level. "
+        "Cover: 1) Core intuition, 2) Time & space complexity, "
+        "3) Key edge cases, and 4) One practical C++ STL tip. Keep it concise."
+    )
+
+    def event_generator():
+        for model_name in MODELS:
+            try:
+                stream = client.models.generate_content_stream(
+                    model=model_name,
+                    contents=prompt,
+                )
+                for chunk in stream:
+                    if chunk.text:
+                        # Wrapping in JSON preserves newlines safely inside SSE packets
+                        yield f"data: {json.dumps({'text': chunk.text})}\n\n"
+                yield "data: [DONE]\n\n"
+                return
+            except Exception:
+                continue
+        yield f"data: {json.dumps({'error': 'All Gemini models failed.'})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

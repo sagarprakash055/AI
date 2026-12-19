@@ -95,6 +95,7 @@
         </div>
       </div>
       <button id="analyze-btn" class="submit-btn" onclick="runAnalyze()">Analyze Topic</button>
+      <button id="stream-btn" class="submit-btn" style="background: transparent; color: var(--accent); border: 1px solid var(--accent);" onclick="runAnalyzeStream()">Stream Explanation (SSE)</button>
       <div id="analyze-result" class="result-box"></div>
     </div>
 
@@ -229,6 +230,64 @@
         btn.textContent = "Review My Code";
       }
     }
+
+    async function runAnalyzeStream() {
+  const topic = document.getElementById("topic").value.trim();
+  const difficulty = document.getElementById("difficulty").value;
+  const btn = document.getElementById("stream-btn");
+  const box = document.getElementById("analyze-result");
+
+  if (topic.length < 2) return alert("Enter a DSA topic (at least 2 characters).");
+
+  btn.disabled = true;
+  btn.textContent = "Streaming...";
+  box.style.display = "block";
+  box.innerHTML = '<div class="result-card"><h3>Live Stream</h3><pre id="stream-out" style="white-space:pre-wrap;"></pre></div>';
+  const out = document.getElementById("stream-out");
+
+  try {
+    const res = await fetch(API_BASE + "/analyze-stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic: topic, difficulty: difficulty })
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || "Request failed");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+
+      buffer += decoder.decode(result.value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop();
+
+      for (let i = 0; i < parts.length; i++) {
+        const line = parts[i].trim();
+        if (!line.startsWith("data: ")) continue;
+        const payload = line.slice(6);
+        if (payload === "[DONE]") return;
+
+        const parsed = JSON.parse(payload);
+        if (parsed.error) throw new Error(parsed.error);
+        out.textContent += parsed.text;
+      }
+    }
+  } catch (err) {
+    box.innerHTML = '<div class="error">Error: ' + escapeHtml(err.message) + '</div>';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Stream Explanation (SSE)";
+  }
+}
+
   </script>
 </body>
 </html>
