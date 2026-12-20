@@ -1,5 +1,6 @@
 import os
 import json
+import redis
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
@@ -7,6 +8,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
 
+redis_client = redis.Redis(host="127.0.0.1", port=6379, db=0, decode_responses=True)
 app = FastAPI(title="Applied AI DSA & Code Review API", version="0.3.0")
 
 # Allow browser frontends (e.g., Live Server on :5500 or React on :5173) to call this API
@@ -84,11 +86,21 @@ def health_check():
 
 @app.post("/analyze", response_model=DSAAnalysis)
 def analyze_dsa_topic(payload: AnalyzeRequest):
+
+    cache_key = f"analyze:{payload.topic.strip().lower()}:{payload.difficulty.strip().lower()}"
+
+    cached = redis_client.get(cache_key)
+    if cached:
+        return json.loads(cached)
+
     prompt = (
         f"Analyze the Data Structures & Algorithms topic '{payload.topic}' "
         f"at a '{payload.difficulty}' interview level for a C++ developer."
     )
-    return generate_structured_response(prompt, DSAAnalysis)
+    result = generate_structured_response(prompt, DSAAnalysis)
+    
+    redis_client.setex(cache_key, 3600, json.dumps(result.model_dump()))
+    return result
 
 
 @app.post("/review-code", response_model=CodeReviewResponse)

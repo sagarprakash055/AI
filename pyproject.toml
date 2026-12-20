@@ -7,4 +7,5 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi[standard]>=0.166.0",
     "google-genai>=3.8.0",
+    "redis>=8.2.1",
 ]
