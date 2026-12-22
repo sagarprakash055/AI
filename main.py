@@ -1,15 +1,19 @@
 import os
 import json
 import redis
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
-from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from database import AnalysisHistory, get_db, init_db
 
 redis_client = redis.Redis(host="127.0.0.1", port=6379, db=0, decode_responses=True)
 app = FastAPI(title="Applied AI DSA & Code Review API", version="0.3.0")
+init_db()
 
 # Allow browser frontends (e.g., Live Server on :5500 or React on :5173) to call this API
 app.add_middleware(
@@ -85,22 +89,53 @@ def health_check():
 
 
 @app.post("/analyze", response_model=DSAAnalysis)
-def analyze_dsa_topic(payload: AnalyzeRequest):
-
-    cache_key = f"analyze:{payload.topic.strip().lower()}:{payload.difficulty.strip().lower()}"
+def analyze_dsa_topic(payload: AnalyzeRequest, db: Session = Depends(get_db)):
+    topic_clean = payload.topic.strip()
+    diff_clean = payload.difficulty.strip().lower()
+    cache_key = f"analyze:{topic_clean.lower()}:{diff_clean}"
 
     cached = redis_client.get(cache_key)
     if cached:
         return json.loads(cached)
 
     prompt = (
-        f"Analyze the Data Structures & Algorithms topic '{payload.topic}' "
-        f"at a '{payload.difficulty}' interview level for a C++ developer."
+        f"Analyze the Data Structures & Algorithms topic '{topic_clean}' "
+        f"at a '{diff_clean}' interview level for a C++ developer."
     )
     result = generate_structured_response(prompt, DSAAnalysis)
-    
-    redis_client.setex(cache_key, 3600, json.dumps(result.model_dump()))
+    result_data = result.model_dump()
+
+    record = AnalysisHistory(
+        topic=topic_clean,
+        difficulty=diff_clean,
+        result=result_data,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+
+    redis_client.setex(cache_key, 3600, json.dumps(result_data))
     return result
+
+
+@app.get("/history")
+def get_history(limit: int = 20, db: Session = Depends(get_db)):
+    records = (
+        db.query(AnalysisHistory)
+        .order_by(AnalysisHistory.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "topic": r.topic,
+            "difficulty": r.difficulty,
+            "result": r.result,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in records
+    ]
 
 
 @app.post("/review-code", response_model=CodeReviewResponse)
@@ -113,6 +148,7 @@ def review_code(payload: CodeReviewRequest):
         f"and provide a clean, optimal refactored version using idiomatic STL/standard libraries."
     )
     return generate_structured_response(prompt, CodeReviewResponse)
+
 
 @app.post("/analyze-stream")
 def analyze_dsa_stream(req: AnalyzeRequest):
