@@ -3,10 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, DateTime, Integer, JSON, String, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg2://sagar:dsa_pass@127.0.0.1:5432/dsa_db",
-)
+DATABASE_URL = os.environ["DATABASE_URL"]
 
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
